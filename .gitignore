@@ -1,0 +1,11 @@
+# Databricks Asset Bundle local state
+.databricks/
+*.tfstate
+*.tfstate.backup
+
+# Bundle variable overrides (may contain workspace-specific values)
+.databricks/bundle/*/variable-overrides.json
+
+# OS / editor cruft
+.DS_Store
+*.swp

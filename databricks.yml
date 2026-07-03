@@ -1,0 +1,68 @@
+# Databricks Asset Bundle
+# Purpose: for a new project, create a "system" schema inside the project's
+# Unity Catalog catalog and populate it with views over every Databricks
+# system table, filtered to only the workspaces the project team handles.
+#
+# You pass two things per project:
+#   - catalog_name : the project catalog the central team created
+#   - workspace_ids: comma-separated list of workspace IDs the team handles
+#
+# Deploy and run (pass workspace_ids via env var so the CLI does not split the
+# comma-separated list — the --var flag treats commas as multiple assignments):
+#   export BUNDLE_VAR_catalog_name=my_project_catalog
+#   export BUNDLE_VAR_workspace_ids="1234567890123456,2345678901234567"
+#   databricks bundle deploy -t prod
+#   databricks bundle run create_system_views -t prod
+
+bundle:
+  name: project-system-views
+
+variables:
+  catalog_name:
+    description: "The Unity Catalog catalog created for the project."
+  workspace_ids:
+    description: "Comma-separated list of workspace IDs the project team handles (numeric)."
+  target_schema:
+    description: "Name of the schema that will hold the views."
+    default: system
+
+resources:
+  schemas:
+    system_schema:
+      catalog_name: ${var.catalog_name}
+      name: ${var.target_schema}
+      comment: "Project-scoped views over Databricks system tables, filtered to the project's workspaces. Managed by the project-system-views DAB."
+
+  jobs:
+    create_system_views:
+      name: "[${var.catalog_name}] Create/refresh system-table views"
+      # Re-run this job whenever new system tables become available.
+      # A monthly schedule is included but paused by default.
+      schedule:
+        quartz_cron_expression: "0 0 6 1 * ?"   # 06:00 on the 1st of each month
+        timezone_id: "Europe/Rome"
+        pause_status: PAUSED
+      tasks:
+        - task_key: create_views
+          notebook_task:
+            notebook_path: ./src/create_system_views.py
+            base_parameters:
+              catalog_name: ${var.catalog_name}
+              workspace_ids: ${var.workspace_ids}
+              target_schema: ${var.target_schema}
+          # Runs on serverless compute (no cluster block). If serverless is not
+          # enabled in the workspace, replace this task with a job_clusters block
+          # using a small single-node cluster.
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-984752964297111.11.azuredatabricks.net
+
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-984752964297111.11.azuredatabricks.net
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
